@@ -1,0 +1,420 @@
+Week 6 — The Supply Chain (Part 1): Two Apps
+Talking
+The Three-Week Arc
+Over the next three weeks you will build a multi-agent supply chain simu-
+lation. The system will have three independent applications (providers, man-
+ufacturer, retailers), LLM-powered agents that make business decisions, a turn
+engine that advances time day by day, and market signals that inject chaos —
+seasons, sales events, supply disruptions.
+This is week one of three. We take it one piece at a time.
+• W eek 6 (today): Build the provider app. Wire your Week 5 manufac-
+turer to call it. Prove two apps can talk.
+• W eek 7: Build the retailer app. Build a turn engine. Get Claude Code
+to play one role.
+• W eek 8: All three roles autonomous. Market signals firing. Run a full
+simulation. Analyse the results.
+Each week delivers something demonstrable. Nothing is thrown away. By the
+end, you have a realistic autonomous supply chain.
+What You Build This Week
+A factory does not exist in isolation. It buys parts from suppliers. Your Week 5
+app already models the factory. This week you build the provider — a separate
+piece of software that sells parts — and you teach the manufacturer how to buy
+from it over a REST API.
+By the end of today’s session you must be able to:
+1. Start both apps on different ports
+2. Use the provider’s CLI to inspect its catalog and stock
+3. From the manufacturer (CLI or API), place a purchase order with the
+provider
+4. Advance time on both apps and see the order move through pending →
+shipped → delivered
+5. Verify the parts arrived in the manufacturer’s inventory and were logged
+in both databases
+No agents yet. No turn engine yet. A human drives each app manually. This is
+the deterministic foundation : if this is not rock solid, nothing on top of it
+will be.
+1
+Part 1: Core Concepts
+Multi-Service Architecture
+Until now your Week 5 project was one app: one database, one process, one
+UI. From this week on you are building a distributed system — multiple
+processes, each with its own state, communicating over the network.
+Why separate processes instead of one big app?
+• Isolation: the provider’s bugs should not crash the manufacturer
+• Independence: each service can be built and deployed by a different
+team
+• Clarity: the boundary forces you to design a real contract between them
+• Realism: this is how real organisations work — separate systems, sepa-
+rate databases, APIs in between
+The cost is complexity: you now have to manage ports, handle network errors,
+and keep simulated time consistent across processes.
+REST as a Contract
+When the manufacturer calls the provider, it does not reach into the provider’s
+database. It sends an HTTP request to a well-defined endpoint. The provider
+decides what to do and responds.
+This is a contract. Neither side trusts the other’s internals. The contract is
+documented — in your case, via FastAPI’s automatic Swagger/OpenAPI page
+at /docs.
+When you design a REST API, you are designing this contract. Think about:
+• What endpoints do I need?
+• What is the shape of the request body?
+• What is the shape of the response?
+• What happens when something fails?
+CLI Design: Consistency Across Apps
+Every app in this project will have a CLI. Agents (next week) and humans (this
+week) use the CLI to interact with an app. A consistent CLI pattern across all
+three apps makes the system learnable.
+Recommended pattern (using typer or click):
+<app>-cli <resource> <action> [args]
+Examples:
+provider-cli catalog # list resource
+provider-cli stock # list resource
+provider-cli orders list # list sub-resource
+2
+provider-cli orders show <id> # read specific
+provider-cli price set <p> <t> <v> # mutate
+provider-cli day advance # action verb
+Decide your convention now. Stick to it across all three apps.
+Event Logs as Audit T rail
+Every meaningful state change in every app must be written to an events table.
+This is your audit trail — and later, your data lake for analysis.
+CREATE TABLE events (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+sim_day INTEGER NOT NULL,
+event_type TEXT NOT NULL,
+entity_type TEXT,
+entity_id INTEGER,
+detail TEXT,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+Event types: order_placed, order_shipped, order_delivered, price_changed,
+stock_updated, day_advanced.
+If an agent later makes a questionable decision, you want to reconstruct exactly
+what it saw and what happened. The event log is how.
+Simulated Time
+Each app owns a counter: the current simulated day. When you call day
+advance, the app processes everything that should happen during one day (or-
+ders shipped, deliveries arriving) and increments its counter.
+Keeping simulated time consistent across apps is your problem. For this week
+the rule is simple: a human advances each app one at a time, in the
+same order, every day . Next week a turn engine will do this for you.
+3
+Part 2: The Supply Chain (Scoped to This Week)
+Retailers and end customers are next week . For now, ignore them entirely.
+The Order Lifecycle
+All orders — this week’s purchase orders, next week’s customer orders and
+manufacturing orders — share the same state machine:
+4
+Design your code so this state machine is explicit. Enum values in code, explicit
+status transitions in the database. Do not represent state as implicit booleans
+scattered across columns.
+5
+The Ironclad Rule
+Parts ordered today cannot arrive today . Minimum lead time is 1 day. If
+a provider has a 3-day lead time, an order placed on day N arrives on day N+3.
+This rule matters because it creates the tension the whole simulation depends
+on. An agent must plan ahead. It cannot react to a shortage on the day it
+happens.
+Part 3: The Provider App (Full Spec)
+Data Model
+• Products catalog: what parts they sell (PCBs, extruders, kits, cables,
+transformers, etc.)
+• Pricing tiers: price depends on quantity. Example:
+– 1–9 units: 50 EUR each
+– 10–99 units (box of 20): 35 EUR each
+– 100+ units (pallet of 500): 25 EUR each
+• Lead times: days from order to delivery, per product
+• Stock levels: current inventory of each product
+• Orders: full history with status
+CLI Commands
+provider-cli catalog # list products with pricing tiers
+provider-cli stock # show current inventory
+provider-cli orders list # list all orders (optional --status filter)
+provider-cli orders show <order_id> # details of one order
+provider-cli price set <product> <tier> <price> # change a price tier
+provider-cli restock <product> <quantity> # add to own stock (simulated upstream)
+provider-cli day advance # process one day
+provider-cli day current # show current simulation day
+provider-cli export # dump state to JSON
+provider-cli import <file> # load state from JSON
+provider-cli serve --port 8001 # start the REST API
+REST Endpoints
+GET /api/catalog # products with pricing tiers
+GET /api/stock # current inventory
+POST /api/orders # place a purchase order
+GET /api/orders # list orders (optional ?status=pending)
+GET /api/orders/{id} # order details
+POST /api/day/advance # advance one day
+GET /api/day/current # current day
+6
+Key Behaviour
+• Placing an order (POST /api/orders ): the request specifies product,
+quantity, and buyer. The provider checks stock, computes the price for
+that quantity (respecting tier breaks), computes expected delivery day
+(current_day + lead_time ), and creates the order in pending state.
+• Advancing a day :
+1. Orders whose expected_delivery == current_day transition
+shipped → delivered
+2. Orders that were pending and have stock become confirmed →
+in_progress → shipped (you can collapse intermediate states if
+you prefer, but log the transitions)
+3. current_day increments
+4. Every transition writes to the events table
+• Order data must include: buyer ID/name, product, quantity, unit price,
+total price, placed on day, expected delivery day, shipped day, delivered
+day, status.
+Suggested Database Schema
+CREATE TABLE products (
+id INTEGER PRIMARY KEY,
+name TEXT NOT NULL,
+description TEXT,
+lead_time_days INTEGER NOT NULL
+);
+CREATE TABLE pricing_tiers (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+product_id INTEGER NOT NULL,
+min_quantity INTEGER NOT NULL,
+unit_price REAL NOT NULL,
+FOREIGN KEY (product_id) REFERENCES products(id)
+);
+CREATE TABLE stock (
+product_id INTEGER PRIMARY KEY,
+quantity INTEGER NOT NULL,
+FOREIGN KEY (product_id) REFERENCES products(id)
+);
+CREATE TABLE orders (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+buyer TEXT NOT NULL,
+product_id INTEGER NOT NULL,
+quantity INTEGER NOT NULL,
+7
+unit_price REAL NOT NULL,
+total_price REAL NOT NULL,
+placed_day INTEGER NOT NULL,
+expected_delivery_day INTEGER NOT NULL,
+shipped_day INTEGER,
+delivered_day INTEGER,
+status TEXT NOT NULL,
+FOREIGN KEY (product_id) REFERENCES products(id)
+);
+CREATE TABLE events (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+sim_day INTEGER NOT NULL,
+event_type TEXT NOT NULL,
+entity_type TEXT,
+entity_id INTEGER,
+detail TEXT,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE sim_state (
+key TEXT PRIMARY KEY,
+value TEXT NOT NULL
+);
+sim_state holds the current day. Keep it in a table so it survives restarts.
+Seed Data
+Ship a JSON file ( seed-provider.json) with a plausible starting catalog, pric-
+ing tiers, and initial stock. Loading it reproducibly is how you test.
+{
+"products": [
+{"name": "pcb", "description": "Main control board" , "lead_time_days": 3,
+"pricing": [{"min_qty": 1, "price": 40},
+{"min_qty": 20, "price": 32},
+{"min_qty": 200, "price": 25}],
+"initial_stock": 500},
+{"name": "extruder", "description": "Hot-end extruder" , "lead_time_days": 5,
+"pricing": [{"min_qty": 1, "price": 60},
+{"min_qty": 10, "price": 50}],
+"initial_stock": 200}
+]
+}
+Design yours based on the BOM your Week 5 app uses.
+8
+Part 4: Adapting the Manufacturer App
+Your Week 5 app needs modest changes:
+1. Config file declaring which provider it talks to:
+{
+"manufacturer": {
+"port": 8002,
+"providers": [
+{"name": "ChipSupply Co" , "url": "http://localhost:8001"}
+]
+}
+}
+2. Outbound calls to the provider. A new CLI command and corresponding
+code:
+manufacturer-cli suppliers list # query configured providers' /api/catalog
+manufacturer-cli suppliers catalog <supplier_name> # show catalog from that provider
+manufacturer-cli purchase create --supplier <name> --product <id> --qty <n>
+manufacturer-cli purchase list # purchase orders placed with providers
+3. T racking purchase orders on the manufacturer side. When you
+place an order with a provider, you record it in the manufacturer’s
+database too ( pending, delivered). You need this so the manufacturer
+knows what is on the way.
+4. Processing arrivals during day advance . Each day, the manufacturer
+checks its pending purchase orders. For each one, it queries the provider:
+“is this order delivered?” If yes, the manufacturer adds the parts to its
+own inventory and marks its record as delivered.
+Design choice: this polling pattern is simple. An alternative is for the
+provider to push notifications, but that is more complex. Stick with polling
+this week.
+5. Keeping the UI and existing W eek 5 functionality intact. You are
+extending the manufacturer, not replacing it.
+Process Layout
+Provider App: http://localhost:8001 (new, this week)
+Manufacturer App: http://localhost:8002 (from Week 5, extended)
+Two terminals, two processes. Each with its own database file.
+9
+Part 5: The Manual Scenario
+Here is the scenario you must be able to run end-to-end by the end of the session.
+Work through it with one team member at the keyboard, typing CLI commands.
+Setup (day 0): - Provider has 500 PCBs at 32 EUR each (tier ￿20) with 3-day
+lead time - Manufacturer has 5 PCBs in inventory - Both apps on day 0
+Day 1: - Manufacturer queries provider catalog: manufacturer-cli
+suppliers catalog "ChipSupply Co" - Manufacturer places an order for 50
+PCBs: manufacturer-cli purchase create --supplier "ChipSupply Co"
+--product pcb --qty 50 - Provider should show the order pending with
+expected delivery day 4 - Advance both apps: provider-cli day advance ,
+manufacturer-cli day advance
+Days 2–3: Advance both apps each day. Order remains in flight. Event logs
+accumulate.
+Day 4: - Advance provider first. The provider ships/delivers the order. -
+Advance manufacturer. It polls, sees the delivery, adds 50 PCBs to its inventory.
+- Check manufacturer inventory: manufacturer-cli stock shows 55 PCBs. -
+Check both event logs. They should tell a coherent story.
+Day 5: Place a second order; advance; verify. Prove it is not a one-off.
+If this runs clean, you are done. If not, debug — and every bug you find now is
+a bug you will not have to find next week.
+Part 6: Verification Checklist
+Before you commit your week 6 deliverable, verify:
+□ Provider app starts and serves /api/catalog, /api/stock, /api/orders,
+/api/day/*
+□ Manufacturer app starts and can call the provider’s API
+□ Each CLI command works for both apps
+□ The 5-day scenario above runs clean end-to-end
+□ Stock levels on both sides match expectations after the scenario
+□ events table in both databases tells the same story of what happened
+□ JSON export + import round-trips for both apps
+□ Swagger docs at /docs are complete and accurate for both apps
+□ No API keys committed. .env in .gitignore.
+10
+Part 7: Deliverables
+1. GitHub Repository
+• Both apps’ source code (in provider/ and manufacturer/ directories, or
+whatever structure you chose in your PRD)
+• Updated CLAUDE.md reflecting the new state of the project
+• Seed JSON files for both apps
+• .gitignore excluding .env, __pycache__/, .venv/, *.db
+• README.md with setup and run instructions for both apps
+• Commit history with issue references
+2. Short Report (2–3 pages, PDF)
+Generated from Markdown:
+pandoc report.md -o report.pdf --pdf-engine=xelatex -F mermaid-filter
+The report must cover:
+• Architecture: how the two apps are wired. Include a diagram.
+• The REST contract: the endpoints you designed for the provider and
+why.
+• The scenario: what you ran, what happened, what surprised you.
+• Vibe-coding notes: what Claude Code did well here, what it got wrong,
+what you had to correct.
+3. Live Demo
+In the final 15 minutes of the session the noop will ask one team to run the
+5-day scenario live. Be ready.
+Part 8: Technical Reference
+CLI Pattern with Typer
+import typer
+app = typer.Typer()
+catalog_app = typer.Typer()
+orders_app = typer.Typer()
+day_app = typer.Typer()
+app.add_typer(catalog_app, name ="catalog")
+app.add_typer(orders_app, name ="orders")
+app.add_typer(day_app, name ="day")
+@catalog_app.callback(invoke_without_command=True)
+11
+def catalog():
+"""List products with pricing tiers."""
+# ...
+@orders_app.command("list")
+def orders_list(status: str = None):
+"""List orders, optionally filtered by status."""
+# ...
+@day_app.command("advance")
+def advance():
+"""Advance simulation by one day."""
+# ...
+if __name__ == "__main__":
+app()
+F astAPI Skeleton
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+app = FastAPI(title="Provider App" , version ="1.0")
+class OrderRequest(BaseModel):
+buyer: str
+product_id: int
+quantity: int
+@app.post("/api/orders")
+def create_order(req: OrderRequest):
+# 1. Look up product
+# 2. Compute price for quantity (tier breaks)
+# 3. Compute expected_delivery = current_day + lead_time
+# 4. Insert order (pending)
+# 5. Write event
+# 6. Return the created order
+...
+Sharing Logic Between CLI and API
+Do not duplicate business logic between the CLI and the API. Extract a service
+layer:
+provider/
+cli.py # typer commands (thin wrappers)
+api.py # FastAPI endpoints (thin wrappers)
+12
+services/
+orders.py # create_order(), ship_order(), ...
+catalog.py # get_catalog(), set_price(), ...
+simulation.py # advance_day()
+db.py # SQLite connection + migrations
+Both the CLI and the API call the service layer. The service layer owns the
+database.
+Cross-App Communication
+Manufacturer calls provider with plain httpx:
+import httpx
+def order_parts(provider_url: str, product_id: int, qty: int):
+resp = httpx.post(
+f"{provider_url}/api/orders",
+json={"buyer": "manufacturer", "product_id": product_id, "quantity": qty},
+timeout=10.0,
+)
+resp.raise_for_status()
+return resp.json()
+Handle the case where the provider is down. Log and retry, or surface a clear
+error. Do not silently swallow the failure.
+API Key Safety
+Same rules as every week. This is not optional.
+1. Never put API keys in .py files
+2. Never commit .env to git
+3. Have .env in .gitignore before your first commit
+4. Include .env.example with placeholder values
+Your .gitignore must contain at minimum:
+.env
+__pycache__/
+.venv/
+*.db
+Summary
+13
+What How
+Teams Same as Week 5
+New app this week Provider (parts supplier)
+Reuse Manufacturer from Week 5, extended
+with outbound API calls
+Communication REST, over HTTP, on different ports
+Time Each app owns its own day counter; a
+human advances them together
+Deliverable Running 5-day manual scenario + 2–3
+page report
+Next week Retailer app + turn engine + first
+LLM agent
+The whole point of this week is to prove that two separate apps can share a
+coherent simulated world through a REST contract. No AI. No orchestration.
+Just solid software that does what it says.
+Get this right and next week’s work stands on firm ground. Get it wrong and
+you will be debugging plumbing instead of building agents.
+14

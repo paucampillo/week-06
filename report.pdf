@@ -1,0 +1,321 @@
+%PDF-1.4
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 3 /Kids [ 3 0 R 5 0 R 7 0 R ] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1717 >>
+stream
+BT
+/F1 10 Tf
+50 790 Td
+12 TL
+(Week-06 - Supply Chain Part 1) Tj
+T*
+() Tj
+T*
+(1. Resumen) Tj
+T*
+() Tj
+T*
+(En esta práctica montamos dos aplicaciones separadas que se hablan por API REST:) Tj
+T*
+() Tj
+T*
+(* Provider: gestiona catálogo, stock, pricing por tiers y órdenes de compra.) Tj
+T*
+(* Manufacturer: mantiene la simulación de fábrica \(week-05\) y ahora compra materiales al) Tj
+T*
+(provider.) Tj
+T*
+() Tj
+T*
+(La entrega está organizada como monorepo en `week-06/`, con dos bases de datos SQLite) Tj
+T*
+(diferentes y ejecución paralela en puertos 8001 y 8002.) Tj
+T*
+() Tj
+T*
+(2. Arquitectura) Tj
+T*
+() Tj
+T*
+([Diagrama Mermaid en report.md]) Tj
+T*
+(flowchart LR) Tj
+T*
+(    subgraph ProviderApp[Provider app :8001]) Tj
+T*
+(        PCLI[provider-cli]) Tj
+T*
+(        PAPI[FastAPI /api/*]) Tj
+T*
+(        PDB[\(provider.db\)]) Tj
+T*
+(        PCLI --> PAPI) Tj
+T*
+(        PAPI --> PDB) Tj
+T*
+(    end) Tj
+T*
+() Tj
+T*
+(    subgraph ManufacturerApp[Manufacturer app :8002]) Tj
+T*
+(        MCLI[manufacturer-cli]) Tj
+T*
+(        MAPI[FastAPI /simulation, /orders, /suppliers]) Tj
+T*
+(        MENG[Simulation Engine]) Tj
+T*
+(        MDB[\(manufacturer.db\)]) Tj
+T*
+(        MCLI --> MAPI) Tj
+T*
+(        MAPI --> MENG) Tj
+T*
+(        MENG --> MDB) Tj
+T*
+(    end) Tj
+T*
+() Tj
+T*
+(    MAPI -- POST/GET orders --> PAPI) Tj
+T*
+(    MENG -- polling day advance --> PAPI) Tj
+T*
+() Tj
+T*
+(Separar apps fue importante para no mezclar responsabilidades. Cada servicio tiene eventos) Tj
+T*
+(propios y estado temporal propio.) Tj
+T*
+() Tj
+T*
+(3. Contrato REST diseñado) Tj
+T*
+() Tj
+T*
+(API pública del provider implementada:) Tj
+T*
+() Tj
+T*
+(* `GET /api/catalog`) Tj
+T*
+(* `GET /api/stock`) Tj
+T*
+(* `POST /api/orders`) Tj
+T*
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 1850 >>
+stream
+BT
+/F1 10 Tf
+50 790 Td
+12 TL
+(* `GET /api/orders`) Tj
+T*
+(* `GET /api/orders/{id}`) Tj
+T*
+(* `POST /api/day/advance`) Tj
+T*
+(* `GET /api/day/current`) Tj
+T*
+() Tj
+T*
+(Decisiones de contrato:) Tj
+T*
+() Tj
+T*
+(* En `POST /api/orders` aceptamos `product` como string \(sku, nombre o id en string\) para) Tj
+T*
+(simplificar CLI.) Tj
+T*
+(* El cálculo de entrega se fija como:) Tj
+T*
+(  - `expected_delivery_day = current_day + max\(1, lead_time_days\)`) Tj
+T*
+(* Se evita entrega mismo día.) Tj
+T*
+(* Se registran eventos explícitos por transición \(`ORDER_PLACED`, `ORDER_SHIPPED`,) Tj
+T*
+(`ORDER_DELIVERED`, etc\).) Tj
+T*
+() Tj
+T*
+(4. Escenario manual de 5 días) Tj
+T*
+() Tj
+T*
+(Se ejecutó el escenario manual descrito en `docs/scenario-5-days.md`.) Tj
+T*
+() Tj
+T*
+(Puntos clave observados:) Tj
+T*
+() Tj
+T*
+(1. Día 1: se crea compra externa de 50 `pcb` desde manufacturer al provider.) Tj
+T*
+(2. Días 2 y 3: estado en tránsito.) Tj
+T*
+(3. Día 4: se entrega la orden.) Tj
+T*
+(4. Día 5: se lanza segundo pedido para repetir flujo.) Tj
+T*
+() Tj
+T*
+(Comprobación importante del enunciado:) Tj
+T*
+() Tj
+T*
+(* Inventario de `pcb` en manufacturer pasó de `5` a `55` en día 4 tras recibir 50 unidades.) Tj
+T*
+() Tj
+T*
+(Dónde mirar resultados:) Tj
+T*
+() Tj
+T*
+(* Eventos provider: tabla `events` de `provider.db`.) Tj
+T*
+(* Eventos manufacturer: tabla `events` de `manufacturer.db`.) Tj
+T*
+(* Órdenes externas manufacturer: tabla `external_purchase_orders`.) Tj
+T*
+() Tj
+T*
+(5. Tests y validación) Tj
+T*
+() Tj
+T*
+(Provider:) Tj
+T*
+() Tj
+T*
+(* pricing por tiers en fronteras de cantidad.) Tj
+T*
+(* `POST /api/orders` con `expected_delivery_day` válido \(nunca mismo día\).) Tj
+T*
+(* transiciones al avanzar día + escritura de eventos.) Tj
+T*
+(* round-trip de `export/import`.) Tj
+T*
+() Tj
+T*
+(Manufacturer:) Tj
+T*
+() Tj
+T*
+(* lectura de catálogo remoto.) Tj
+T*
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 1253 >>
+stream
+BT
+/F1 10 Tf
+50 790 Td
+12 TL
+(* creación de compra externa con espejo local \(`provider_order_id`, estado y día esperado\).) Tj
+T*
+(* polling en `day advance` que actualiza inventario local.) Tj
+T*
+(* manejo de proveedor caído con error claro.) Tj
+T*
+() Tj
+T*
+(6. Uso de IA durante la práctica) Tj
+T*
+() Tj
+T*
+(La IA ayudó sobretodo en:) Tj
+T*
+() Tj
+T*
+(* acelerar scaffolding de rutas/CLI.) Tj
+T*
+(* generar tests iniciales.) Tj
+T*
+(* detectar huecos del contrato al revisar el flujo.) Tj
+T*
+() Tj
+T*
+(Pero hubo que corregir manualmente varias cosas:) Tj
+T*
+() Tj
+T*
+(* alineación de seeds para que el caso de día 4 cuadrara exacto.) Tj
+T*
+(* detalles de estado y eventos para que no quedaran ?saltos? en la historia.) Tj
+T*
+(* rutas y nombres finales para que coincidan con lo pedido en el PDF.) Tj
+T*
+() Tj
+T*
+(7. Conclusión) Tj
+T*
+() Tj
+T*
+(Se completó la parte 1 con los dos servicios hablando entre si, pruebas automáticas y escenario) Tj
+T*
+(de 5 días funcional.) Tj
+T*
+(La base queda lista para la siguiente fase \(más estrategias de compra, resiliencia y UI más) Tj
+T*
+(completa\).) Tj
+T*
+() Tj
+T*
+(---) Tj
+T*
+() Tj
+T*
+(Generación de PDF:) Tj
+T*
+() Tj
+T*
+(pandoc report.md -o report.pdf --pdf-engine=xelatex -F mermaid-filter) Tj
+T*
+() Tj
+T*
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000135 00000 n 
+0000000261 00000 n 
+0000002030 00000 n 
+0000002156 00000 n 
+0000004058 00000 n 
+0000004184 00000 n 
+0000005489 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+5559
+%%EOF

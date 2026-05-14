@@ -1,0 +1,17 @@
+.env
+.venv/
+.venv312/
+__pycache__/
+.pytest_cache/
+pytest-cache-files-*/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+tmp/
+tmppytest/
+zztemp/
+.tmp/
+.tools/
+*.whl
+*.exe
